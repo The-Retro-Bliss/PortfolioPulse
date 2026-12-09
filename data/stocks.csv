@@ -1,0 +1,11 @@
+stock_id,stock_name,ticker,sector,currency
+1,Apple,AAPL,Technology,USD
+2,Microsoft,MSFT,Technology,USD
+3,NVIDIA,NVDA,Technology,USD
+4,Amazon,AMZN,Consumer Discretionary,USD
+5,Alphabet,GOOGL,Communication Services,USD
+6,Tesla,TSLA,Consumer Discretionary,USD
+7,JPMorgan Chase,JPM,Financials,USD
+8,Coca-Cola,KO,Consumer Staples,USD
+9,ExxonMobil,XOM,Energy,USD
+10,Johnson & Johnson,JNJ,Healthcare,USD

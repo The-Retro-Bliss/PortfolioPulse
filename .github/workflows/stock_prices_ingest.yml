@@ -1,9 +1,7 @@
-
 name: Stock Price Ingestion
 
-on:
-  workflow_dispatch:
-
+'on':
+  workflow_dispatch: {}
   schedule:
     - cron: '0 7 * * *'
 
@@ -12,11 +10,9 @@ permissions:
 
 jobs:
   ingest-stock-prices:
-
     runs-on: ubuntu-latest
 
     steps:
-
       - name: Checkout repository
         uses: actions/checkout@v6
 

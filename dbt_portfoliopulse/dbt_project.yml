@@ -1,0 +1,23 @@
+name: 'portfoliopulse'
+version: '1.0.0'
+config-version: 2
+
+profile: 'portfoliopulse'
+
+model-paths: ["models"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+models:
+  portfoliopulse:
+    staging:
+      +materialized: view
+      +schema: staging
+
+    marts:
+      +materialized: table
+      +schema: marts

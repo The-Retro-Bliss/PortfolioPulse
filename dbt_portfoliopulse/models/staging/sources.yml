@@ -1,0 +1,20 @@
+version: 2
+
+sources:
+  - name: raw
+    database: portfoliopulse
+    schema: raw
+    description: "Source data ingested into Neon PostgreSQL."
+
+    tables:
+      - name: stocks
+        description: "Reference information for the ten selected stocks."
+
+      - name: stock_prices
+        description: "Historical daily closing prices from Yahoo Finance."
+
+      - name: trades
+        description: "Investment purchase transactions ingested from Google Sheets."
+
+      - name: exchange_rate
+        description: "Historical USD/NGN exchange rates from Frankfurter API."

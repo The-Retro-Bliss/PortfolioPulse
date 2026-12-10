@@ -24,3 +24,10 @@ profiles.yml
 
 # Editor settings
 .vscode/
+
+# dbt generated files
+dbt_portfoliopulse/target/
+dbt_portfoliopulse/logs/
+dbt_portfoliopulse/dbt_packages/
+dbt_portfoliopulse/.user.yml
+logs/

@@ -1,0 +1,109 @@
+version: 7.28.2
+
+type: DeclarativeSource
+
+check:
+  type: CheckStream
+  stream_names:
+    - exchange_rate
+
+streams:
+  - type: DeclarativeStream
+    name: exchange_rate
+    retriever:
+      type: SimpleRetriever
+      requester:
+        type: HttpRequester
+        url: https://api.frankfurter.dev/v2/rates
+        http_method: GET
+        request_parameters:
+          to: "{{ now_utc().strftime('%Y-%m-%d') }}"
+          base: USD
+          from: "2022-01-01"
+          quotes: NGN
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path: []
+        transform_before_filtering: false
+    primary_key: rate_id
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        type: object
+        $schema: http://json-schema.org/draft-07/schema#
+        required:
+          - rate_id
+          - base_currency
+          - quote_currency
+          - rate
+          - fetched_at
+          - source
+          - rate_date
+        properties:
+          rate:
+            type: number
+          source:
+            type: string
+          rate_id:
+            type: integer
+          rate_date:
+            type: string
+            format: date
+          fetched_at:
+            type: string
+            format: date-time
+          base_currency:
+            type: string
+          quote_currency:
+            type: string
+        additionalProperties: true
+    transformations:
+      - type: AddFields
+        fields:
+          - type: AddedFieldDefinition
+            path:
+              - rate_id
+            value: "{{ record['date'] | replace('-', '') | int }}"
+          - type: AddedFieldDefinition
+            path:
+              - base_currency
+            value: "{{ record['base'] }}"
+          - type: AddedFieldDefinition
+            path:
+              - quote_currency
+            value: "{{ record['quote'] }}"
+          - type: AddedFieldDefinition
+            path:
+              - rate_date
+            value: "{{ record['date'] }}"
+          - type: AddedFieldDefinition
+            path:
+              - fetched_at
+            value: "{{ now_utc().strftime('%Y-%m-%dT%H:%M:%SZ') }}"
+          - type: AddedFieldDefinition
+            path:
+              - source
+            value: Frankfurter
+      - type: RemoveFields
+        field_pointers:
+          - - date
+          - - base
+          - - quote
+
+spec:
+  type: Spec
+  connection_specification:
+    type: object
+    $schema: http://json-schema.org/draft-07/schema#
+    required: []
+    properties: {}
+    additionalProperties: true
+
+metadata:
+  autoImportSchema:
+    exchange_rate: false
+  testedStreams:
+    exchange_rate:
+      streamHash: e41955dcafd5bb053f625cb652083b5a6f7c2454

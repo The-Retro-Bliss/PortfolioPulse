@@ -1,12 +1,21 @@
 import os
 import pandas as pd
 import psycopg2
+
+from pathlib import Path
 from dotenv import load_dotenv
 
+
 # Load database credentials
-load_dotenv()
+ROOT_DIR = Path(__file__).resolve().parents[1]
+
+load_dotenv(ROOT_DIR / ".env")
 
 POSTGRES_DSN = os.getenv("POSTGRES_DSN")
+
+if not POSTGRES_DSN:
+    raise ValueError("POSTGRES_DSN is missing")
+
 
 # Connect to Neon
 conn = psycopg2.connect(POSTGRES_DSN)
@@ -20,7 +29,10 @@ try:
             FROM raw.trades;
         """)
 
-        print("Total transactions:", cur.fetchone()[0])
+        total_records = cur.fetchone()[0]
+
+        print("Total transactions:", total_records)
+
 
         # Check transactions per stock
         cur.execute("""
@@ -34,55 +46,106 @@ try:
 
         df = pd.DataFrame(
             cur.fetchall(),
-            columns=["Ticker", "Total Trades"]
+            columns=[
+                "Ticker",
+                "Total Trades"
+            ]
         )
 
         print("\nTRADE SUMMARY")
         print(df.to_string(index=False))
 
-        # Check duplicate trade IDs
-        cur.execute("""
-            SELECT trade_id, COUNT(*)
-            FROM raw.trades
-            GROUP BY trade_id
-            HAVING COUNT(*) > 1;
-        """)
 
-        print("\nDuplicate trade IDs:", len(cur.fetchall()))
+        # Define data quality checks
+        checks = {
 
-        # Check unknown stock tickers
-        cur.execute("""
-            SELECT COUNT(*)
-            FROM raw.trades t
-            LEFT JOIN raw.stocks s
-                ON t.ticker = s.ticker
-            WHERE s.ticker IS NULL;
-        """)
+            "Duplicate trade IDs": """
+                SELECT COUNT(*)
+                FROM (
+                    SELECT TRIM(trade_id)
+                    FROM raw.trades
+                    GROUP BY TRIM(trade_id)
+                    HAVING COUNT(*) > 1
+                ) duplicates;
+            """,
 
-        print("Unknown tickers:", cur.fetchone()[0])
+            "Unknown stock tickers": """
+                SELECT COUNT(*)
+                FROM raw.trades t
+                LEFT JOIN raw.stocks s
+                    ON UPPER(TRIM(t.ticker)) = s.ticker
+                WHERE s.stock_id IS NULL;
+            """,
 
-        # Check missing values
-        cur.execute("""
-            SELECT COUNT(*)
-            FROM raw.trades
-            WHERE NULLIF(TRIM(trade_id::text), '') IS NULL
-               OR NULLIF(TRIM(trade_date::text), '') IS NULL
-               OR NULLIF(TRIM(ticker::text), '') IS NULL
-               OR NULLIF(TRIM(shares_bought::text), '') IS NULL
-               OR NULLIF(TRIM(price_paid::text), '') IS NULL;
-        """)
+            "Records with missing values": """
+                SELECT COUNT(*)
+                FROM raw.trades
+                WHERE NULLIF(TRIM(trade_id), '') IS NULL
+                   OR NULLIF(TRIM(trade_date), '') IS NULL
+                   OR NULLIF(TRIM(ticker), '') IS NULL
+                   OR NULLIF(TRIM(shares_bought), '') IS NULL
+                   OR NULLIF(TRIM(price_paid), '') IS NULL;
+            """,
 
-        print("Records with missing values:", cur.fetchone()[0])
+            "Invalid quantities or prices": """
+                SELECT COUNT(*)
+                FROM raw.trades
+                WHERE shares_bought::NUMERIC <= 0
+                   OR price_paid::NUMERIC <= 0
+                   OR shares_bought::NUMERIC::TEXT IN (
+                       'NaN', 'Infinity', '-Infinity'
+                   )
+                   OR price_paid::NUMERIC::TEXT IN (
+                       'NaN', 'Infinity', '-Infinity'
+                   );
+            """,
 
-        # Check invalid quantities and prices
-        cur.execute("""
-            SELECT COUNT(*)
-            FROM raw.trades
-            WHERE shares_bought::numeric <= 0
-               OR price_paid::numeric <= 0;
-        """)
+            "Invalid trade dates": """
+                SELECT COUNT(*)
+                FROM raw.trades
+                WHERE trade_date::DATE < DATE '2022-01-01'
+                   OR trade_date::DATE >
+                       (NOW() AT TIME ZONE
+                       'America/New_York')::DATE;
+            """,
 
-        print("Invalid quantities or prices:", cur.fetchone()[0])
+            "Trades without corresponding stock prices": """
+                SELECT COUNT(*)
+                FROM raw.trades t
+                LEFT JOIN raw.stocks s
+                    ON UPPER(TRIM(t.ticker)) = s.ticker
+                LEFT JOIN raw.stock_prices sp
+                    ON s.stock_id = sp.stock_id
+                    AND t.trade_date::DATE = sp.stock_date
+                WHERE sp.stock_price_id IS NULL;
+            """
+        }
+
+
+        # Execute data quality checks
+        issues = 0
+
+        print("\nDATA QUALITY CHECKS")
+
+        for name, query in checks.items():
+
+            cur.execute(query)
+
+            result = cur.fetchone()[0]
+
+            print(f"{name}: {result}")
+
+            issues += result
+
+
+        # Determine final validation result
+        if total_records == 0 or issues > 0:
+
+            raise ValueError(
+                "Trade validation failed."
+            )
+
+        print("\nTrade validation successful!")
 
 finally:
     conn.close()

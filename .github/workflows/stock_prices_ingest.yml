@@ -1,7 +1,13 @@
 name: PortfolioPulse Daily Pipeline
 
 'on':
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: 'Run controlled failure test'
+        required: false
+        type: boolean
+        default: false
 
   schedule:
     - cron: '0 7 * * *'
@@ -53,46 +59,55 @@ jobs:
 
           python -m pip check
 
-      # 4. Ingest stock prices
+      # 4. Optional controlled failure test
+      - name: Controlled failure test
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.simulate_failure }}
+        env:
+          POSTGRES_DSN: 'postgresql://invalid:invalid@127.0.0.1:1/invalid?connect_timeout=3'
+        run: |
+          echo "Testing pipeline failure handling."
+          python scripts/validate_stock_prices.py
+
+      # 5. Ingest stock prices
       - name: Ingest Yahoo Finance stock prices
         run: python scripts/stock_prices_ingest.py
 
-      # 5. Ingest trade history
+      # 6. Ingest trade history
       - name: Ingest Google Sheets trade history
         run: python scripts/trades_ingest.py
 
-      # 6. Ingest exchange rates
+      # 7. Ingest exchange rates
       - name: Ingest Frankfurter exchange rates
         run: python scripts/exchange_rates_ingest.py
 
-      # 7. Validate stock prices
+      # 8. Validate stock prices
       - name: Validate stock prices
         run: python scripts/validate_stock_prices.py
 
-      # 8. Validate trade history
+      # 9. Validate trade history
       - name: Validate trade history
         run: python scripts/validate_trades.py
 
-      # 9. Validate exchange rates
+      # 10. Validate exchange rates
       - name: Validate exchange rates
         run: python scripts/validate_exchange_rates.py
 
-      # 10. Run dbt transformations
+      # 11. Run dbt transformations
       - name: Run dbt transformations
         run: python scripts/run_dbt.py run
 
-      # 11. Run dbt tests
+      # 12. Run dbt tests
       - name: Run dbt data quality tests
         run: python scripts/run_dbt.py test
 
-      # 12. Report successful execution
+      # 13. Report successful execution
       - name: Pipeline success
         if: success()
         run: |
           echo "PortfolioPulse pipeline completed successfully."
           echo "All ingestion, validation and dbt steps passed." >> "$GITHUB_STEP_SUMMARY"
 
-      # 13. Report failed execution
+      # 14. Report failed execution
       - name: Pipeline failure
         if: failure()
         run: |

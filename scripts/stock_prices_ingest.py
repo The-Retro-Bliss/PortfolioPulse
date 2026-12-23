@@ -189,14 +189,14 @@ try:
         for stock_date, row in df.iterrows():
 
             closing_price = float(row["Close"])
-
             if (
                 not math.isfinite(closing_price)
                 or closing_price <= 0
             ):
                 raise ValueError(
                     f"Invalid closing price for "
-                    f"{ticker} on {stock_date}"
+                    f"{ticker} on {stock_date}: "
+                    f"Received value = {closing_price!r}"
                 )
 
             records.append((

@@ -1,5 +1,6 @@
 import os
 import math
+import time
 import yfinance as yf
 import psycopg2
 
@@ -15,6 +16,9 @@ from psycopg2.extras import execute_values
 # =========================================
 
 yf.config.debug.hide_exceptions = False
+
+MAX_RETRIES = 3
+RETRY_DELAY = 5
 
 
 # =========================================
@@ -93,8 +97,8 @@ try:
     print(f"Found {len(stocks)} stocks.")
 
     all_records = []
-
     reference_dates = None
+    total_skipped_rows = 0
 
 
     # =========================================
@@ -113,6 +117,31 @@ try:
             interval="1d",
             auto_adjust=False
         )
+
+        # Retry if the latest closing price is invalid
+        for attempt in range(1, MAX_RETRIES + 1):
+
+            if df.empty or "Close" not in df.columns:
+                break
+
+            latest_close = float(df["Close"].iloc[-1])
+
+            if math.isfinite(latest_close) and latest_close > 0:
+                break
+
+            print(
+                f"WARNING: Invalid latest closing price "
+                f"for {ticker}. Retry {attempt}/{MAX_RETRIES}"
+            )
+
+            time.sleep(RETRY_DELAY)
+
+            df = stock.history(
+                start=START_DATE,
+                end=END_DATE,
+                interval="1d",
+                auto_adjust=False
+            )
 
 
         # =====================================
@@ -140,7 +169,6 @@ try:
             )
 
         first_date = min(trading_dates)
-
         latest_date = max(trading_dates)
 
         # Check historical coverage
@@ -172,9 +200,15 @@ try:
 
         elif trading_dates != reference_dates:
 
-            raise ValueError(
-                f"Inconsistent trading dates for {ticker}"
+            missing_dates = reference_dates - trading_dates
+            extra_dates = trading_dates - reference_dates
+
+            print(
+                f"WARNING: Trading dates differ for {ticker}."
             )
+
+            print("Missing dates:", sorted(missing_dates))
+            print("Extra dates:", sorted(extra_dates))
 
         print("First available date:", first_date)
         print("Latest available date:", latest_date)
@@ -185,19 +219,26 @@ try:
         # =====================================
 
         records = []
+        skipped_rows = 0
 
         for stock_date, row in df.iterrows():
 
             closing_price = float(row["Close"])
+
+            # Skip invalid closing prices
             if (
                 not math.isfinite(closing_price)
                 or closing_price <= 0
             ):
-                raise ValueError(
-                    f"Invalid closing price for "
-                    f"{ticker} on {stock_date}: "
-                    f"Received value = {closing_price!r}"
+
+                print(
+                    f"WARNING: Skipping invalid closing price "
+                    f"for {ticker} on {stock_date.date()}: "
+                    f"{closing_price!r}"
                 )
+
+                skipped_rows += 1
+                continue
 
             records.append((
                 stock_id,
@@ -205,10 +246,21 @@ try:
                 round(closing_price, 6)
             ))
 
+        # Fail if no valid prices exist for this stock
+        if not records:
+            raise ValueError(
+                f"No valid closing prices returned for {ticker}"
+            )
+
         all_records.extend(records)
+        total_skipped_rows += skipped_rows
 
         print(
-            f"{ticker}: {len(records)} records retrieved."
+            f"{ticker}: {len(records)} valid records retrieved."
+        )
+
+        print(
+            f"{ticker}: {skipped_rows} invalid rows skipped."
         )
 
 
@@ -265,11 +317,17 @@ try:
     print("\n--------------------------------")
     print("Stock price ingestion successful!")
     print("Stocks processed:", len(stocks))
-    print("Trading dates per stock:", len(reference_dates))
+    print("Reference trading dates:", len(reference_dates))
     print("Total records processed:", len(all_records))
+    print("Invalid rows skipped:", total_skipped_rows)
     print("Total stock prices in Neon:", total_records)
     print("--------------------------------")
 
+    if total_skipped_rows > 0:
+        print(
+            "WARNING: Some invalid rows were skipped. "
+            "They will be fetched again on the next run."
+        )
 
 finally:
 
